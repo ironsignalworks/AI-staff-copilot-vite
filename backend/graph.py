@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -10,6 +11,15 @@ from tracing import langgraph_config
 
 
 MIN_RELEVANCE_SCORE = 6
+ESCALATION_GUIDANCE = (
+    "No usable answer was found in the hotel SOPs. "
+    "Please consult the duty manager and follow your hotel's escalation procedures."
+)
+logger = logging.getLogger(__name__)
+
+
+class SopRetrievalUnavailable(RuntimeError):
+    """Raised when the SOP retrieval service cannot answer a query."""
 
 
 class GraphState(TypedDict):
@@ -50,55 +60,22 @@ def retrieve(state: GraphState) -> dict[str, Any]:
     try:
         matches = get_gateway().search_sop_manuals(state["masked_query"])
         matches = [item for item in matches if int(item.get("score", 0)) >= MIN_RELEVANCE_SCORE]
-        pipeline.append(
-            _step(
-                "MCP RETRIEVAL",
-                f"{len(matches)} document(s) found",
-                "ok" if matches else "warn",
-            )
-        )
     except Exception as exc:
-        pipeline.append(_step("MCP RETRIEVAL", f"MCP tool call failed: {exc}", "warn"))
-        matches = []
+        logger.exception("SOP retrieval failed")
+        raise SopRetrievalUnavailable("SOP retrieval is unavailable.") from exc
+    pipeline.append(
+        _step(
+            "MCP RETRIEVAL",
+            f"{len(matches)} document(s) found",
+            "ok" if matches else "warn",
+        )
+    )
     return {"matches": matches, "pipeline": pipeline}
 
 
 def validate(state: GraphState) -> dict[str, Any]:
     pipeline = list(state["pipeline"])
     matches = state.get("matches") or []
-
-    if state.get("intent") != "policy_question" or not matches:
-        pipeline.extend(
-            [
-                _step("POLICY CONTEXT", "No matching SOP sections", "warn"),
-                _step("ANSWER GENERATION", "Grounded refusal drafted"),
-                _step("GUARDRAILS", "Weak or missing retrieval rejected; no invented policy"),
-            ]
-        )
-        return {
-            "title": "POLICY NOT FOUND",
-            "answer": (
-                "No relevant hotel SOP was found. "
-                "The assistant cannot determine whether this is permitted "
-                "from the available policy corpus."
-            ),
-            "source": "none",
-            "context_doc": "No matching SOP",
-            "context_sections": [
-                "If the hotel policy cannot be found, the assistant should say that it cannot find the policy rather than inventing one.",
-                "A missing answer is preferable to a fabricated hotel rule.",
-            ],
-            "policy_found": False,
-            "retrieved_documents": [],
-            "pipeline": pipeline,
-        }
-
-    top = matches[0]
-    source = str(top.get("document", "unknown"))
-    raw_sections = top.get("sections", [])
-    sections = [str(section) for section in raw_sections] or [
-        "Policy matched, but no sections were extracted."
-    ]
     retrieved = [
         RetrievedDocument(
             document=str(item.get("document", "unknown")),
@@ -107,6 +84,32 @@ def validate(state: GraphState) -> dict[str, Any]:
         ).model_dump()
         for item in matches
     ]
+
+    top = matches[0] if matches and state.get("intent") == "policy_question" else None
+    raw_sections = top.get("sections", []) if top else []
+    sections = [section for section in raw_sections if isinstance(section, str)]
+    answer = _extract_grounded_answer(sections)
+
+    if not top or not answer:
+        pipeline.extend(
+            [
+                _step("POLICY CONTEXT", "No usable SOP answer found", "warn"),
+                _step("ANSWER GENERATION", "Escalation guidance provided", "warn"),
+                _step("GUARDRAILS", "Missing policy answer rejected; no invented policy"),
+            ]
+        )
+        return {
+            "title": "ESCALATION REQUIRED",
+            "answer": ESCALATION_GUIDANCE,
+            "source": "none",
+            "context_doc": "No matching SOP",
+            "context_sections": [],
+            "policy_found": False,
+            "retrieved_documents": retrieved,
+            "pipeline": pipeline,
+        }
+
+    source = str(top.get("document", "unknown"))
     pipeline.extend(
         [
             _step(
@@ -119,7 +122,7 @@ def validate(state: GraphState) -> dict[str, Any]:
     )
     return {
         "title": "POLICY FOUND",
-        "answer": _extract_grounded_answer(sections, source),
+        "answer": answer,
         "source": source,
         "context_doc": source,
         "context_sections": sections,
@@ -129,19 +132,20 @@ def validate(state: GraphState) -> dict[str, Any]:
     }
 
 
-def _extract_grounded_answer(sections: list[str], source: str) -> str:
+def _extract_grounded_answer(sections: list[str]) -> str:
     cleaned_lines: list[str] = []
     for section in sections:
         for raw_line in section.splitlines():
             line = raw_line.strip()
             if not line or line.startswith("#"):
                 continue
-            if line.startswith("-"):
-                line = line.lstrip("-").strip()
-            cleaned_lines.append(line)
+            if line.startswith(("-", "*", "+")):
+                line = line.lstrip("-*+").strip()
+            if line:
+                cleaned_lines.append(line)
 
     if not cleaned_lines:
-        return f"The request is covered by {source}, but no detailed SOP lines were extracted."
+        return ""
 
     unique_lines: list[str] = []
     seen: set[str] = set()

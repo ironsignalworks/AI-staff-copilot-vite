@@ -5,11 +5,49 @@ from collections import Counter
 
 BASE_DIR = Path(__file__).resolve().parent
 SOP_DIR = BASE_DIR / "sop_manuals"
+QUERY_SYNONYMS = {
+    "stay": {"checkout"},
+    "depart": {"checkout"},
+    "departure": {"checkout"},
+    "leave": {"checkout"},
+    "past": {"late"},
+    "complimentary": {"free"},
+}
+TOKEN_NORMALIZATION = {"passports": "passport"}
 
 
 def get_sop_files() -> list[Path]:
     """Return all Markdown SOP manuals."""
     return sorted(SOP_DIR.glob("*.md"))
+
+
+def get_sop_catalog() -> list[dict[str, str]]:
+    """Build the public SOP catalog from the manuals available to retrieval."""
+    catalog = []
+    for path in get_sop_files():
+        content = read_sop(path)
+        lines = [line.strip() for line in content.splitlines()]
+        title = next(
+            (line.lstrip("# ").strip() for line in lines if line.startswith("# ")),
+            path.stem,
+        )
+        summary = next(
+            (
+                line
+                for line in lines
+                if line and not line.startswith("#") and not line.startswith("---")
+            ),
+            "",
+        )
+        catalog.append(
+            {
+                "document": path.name,
+                "title": title,
+                "summary": summary,
+                "resource": f"sop://{path.stem}",
+            }
+        )
+    return catalog
 
 
 def read_sop(path: Path) -> str:
@@ -48,14 +86,21 @@ def tokenize(text: str) -> set[str]:
         "with",
     }
 
-    terms = set(
-        re.findall(
-            r"\b[a-zA-Z0-9]{2,}\b",
-            text.lower(),
-        )
-    )
+    terms = {
+        TOKEN_NORMALIZATION.get(term, term)
+        for term in re.findall(r"\b[a-zA-Z0-9]{2,}\b", text.lower())
+    }
 
     return {term for term in terms if term not in stopwords}
+
+
+def query_terms(text: str) -> set[str]:
+    terms = tokenize(text)
+    return terms | {
+        synonym
+        for term in terms
+        for synonym in QUERY_SYNONYMS.get(term, ())
+    }
 
 
 def score_document(
@@ -70,26 +115,31 @@ def score_document(
     Higher score = stronger match.
     """
 
-    query_terms = tokenize(query)
-    content_lower = content.lower()
-    filename_lower = filename.lower()
+    terms = query_terms(query)
+    content_terms = Counter(
+        TOKEN_NORMALIZATION.get(term, term)
+        for term in re.findall(r"\b[a-zA-Z0-9]{2,}\b", content.lower())
+    )
+    filename_terms = tokenize(filename.replace("_", " "))
 
     score = 0
 
     total_documents = max(len(get_sop_files()), 1)
 
-    for term in query_terms:
+    for term in terms:
         # Rare terms are more informative than common ones.
         doc_frequency = max(term_document_frequency.get(term, 1), 1)
         rarity_weight = total_documents / doc_frequency
 
         # Strong signal if the term appears in the filename.
-        if term in filename_lower:
+        if term in filename_terms:
             score += int(5 * rarity_weight)
 
         # Count occurrences in the document.
-        occurrences = content_lower.count(term)
+        occurrences = content_terms[term]
         score += int(min(occurrences, 5) * rarity_weight)
+        if occurrences and doc_frequency == 1:
+            score += int(rarity_weight)
 
     return score
 
@@ -103,7 +153,7 @@ def extract_relevant_sections(
     Return Markdown sections containing query terms.
     """
 
-    query_terms = tokenize(query)
+    terms = query_terms(query)
 
     sections = re.split(
         r"\n(?=##?\s)",
@@ -115,8 +165,8 @@ def extract_relevant_sections(
     for section in sections:
         section_terms = tokenize(section)
 
-        if query_terms & section_terms:
-            overlap = len(query_terms & section_terms)
+        if terms & section_terms:
+            overlap = len(terms & section_terms)
 
             matches.append(
                 (

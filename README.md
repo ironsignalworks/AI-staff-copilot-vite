@@ -9,7 +9,7 @@ Front-desk copilot that answers hotel policy questions from approved SOP manuals
 ## Features
 
 - Grounded answers from Markdown SOP manuals, with source citations
-- Refusal when no relevant policy is found (no invented rules)
+- Escalation guidance when no usable policy answer is found (no invented rules)
 - PII masking for emails and phone numbers before the graph runs
 - Per-request pipeline receipt (request ID, timestamp, retrieved documents, tracing mode)
 - Operations UI: copilot, SOP browser, and system monitor
@@ -117,11 +117,14 @@ Also copy `frontend/.env.example` to `frontend/.env` when you need to override V
 
 Never commit `.env` files or production credentials.
 
+Assistant queries are limited to 2,000 characters and 30 requests per minute per client IP. The current rate limiter is process-local; production deployments with multiple API instances should enforce limits at a shared or edge layer. The API does not yet authenticate users; use an organization-managed OIDC/SSO provider before using it with real staff or guest information.
+
 | Variable | Purpose |
 | --- | --- |
 | `VITE_API_URL` | Backend origin for the frontend (dev default: Vite proxy) |
 | `VITE_SITE_URL` | Public origin for Open Graph / canonical URLs (production: `https://ai-staff-copilot.vercel.app`) |
 | `API_URL` | Backend origin used by local tooling |
+| `CORS_ORIGINS` | Comma-separated browser origins allowed by the API (Render configures the production frontend origin) |
 | `LANGSMITH_TRACING` / `LANGCHAIN_TRACING_V2` | Enable LangSmith when `true` |
 | `LANGSMITH_API_KEY` / `LANGCHAIN_API_KEY` | LangSmith API key |
 | `LANGSMITH_PROJECT` / `LANGCHAIN_PROJECT` | Trace project name (default `ai-staff-copilot`) |
@@ -142,6 +145,8 @@ POST /assistant/query
 ```
 
 Successful responses include `X-Request-ID` and a structured body: answer text, source document, SOP sections, pipeline steps, and an answer receipt.
+
+If retrieval yields no usable answer, the assistant returns `ESCALATION REQUIRED`, marks `policy_found` false, and advises consulting the duty manager and following the hotel's escalation procedures. This is application fallback guidance, not a quoted hotel SOP. Retrieval outages remain a separate HTTP 503 error.
 
 ## Testing
 

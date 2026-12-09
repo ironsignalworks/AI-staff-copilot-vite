@@ -38,6 +38,13 @@ export type SopDocumentResult = {
   content: string
 }
 
+export type SopCatalogEntry = {
+  document: string
+  title: string
+  summary: string
+  resource: string
+}
+
 export type HealthResponse = {
   status: string
   tracing?: string
@@ -116,6 +123,21 @@ export function getApiBaseUrl(): string {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isSopCatalogEntry(value: unknown): value is SopCatalogEntry {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'document' in value &&
+    typeof value.document === 'string' &&
+    'title' in value &&
+    typeof value.title === 'string' &&
+    'summary' in value &&
+    typeof value.summary === 'string' &&
+    'resource' in value &&
+    typeof value.resource === 'string'
+  )
 }
 
 function parsePipeline(value: unknown): PipelineStep[] {
@@ -211,13 +233,40 @@ export function parseAssistantResponse(data: unknown): AssistantResult {
 
 export async function callAssistantApi(query: string): Promise<AssistantResult> {
   const baseUrl = getApiBaseUrl()
-  const response = await fetch(`${baseUrl}/assistant/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query }),
-  })
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/assistant/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Network request failed.'
+    throw new Error(`Unable to connect to the backend: ${reason}`, { cause: error })
+  }
 
   if (!response.ok) {
+    let detail: unknown
+    try {
+      const payload = (await response.json()) as { detail?: unknown }
+      detail = payload.detail
+    } catch {
+      throw new Error(`Backend error: ${response.status}`)
+    }
+
+    if (typeof detail === 'string') {
+      throw new Error(detail)
+    }
+    if (detail && typeof detail === 'object' && 'message' in detail) {
+      const message = (detail as { message?: unknown }).message
+      const requestId =
+        'request_id' in detail && typeof detail.request_id === 'string'
+          ? detail.request_id
+          : undefined
+      if (typeof message === 'string') {
+        throw new Error(requestId ? `${message} (Request ID: ${requestId})` : message)
+      }
+    }
     throw new Error(`Backend error: ${response.status}`)
   }
 
@@ -245,6 +294,25 @@ export async function callSopDocumentApi(documentName: string): Promise<SopDocum
     document: data.document,
     content: data.content,
   }
+}
+
+export async function callSopCatalogApi(): Promise<SopCatalogEntry[]> {
+  const baseUrl = getApiBaseUrl()
+  const response = await fetch(`${baseUrl}/sop`)
+
+  if (!response.ok) {
+    throw new Error(`Unable to load SOP catalog: ${response.status}`)
+  }
+
+  const data: unknown = await response.json()
+  if (!data || typeof data !== 'object' || !('documents' in data)) {
+    throw new Error('Invalid SOP catalog response shape.')
+  }
+  const documents = data.documents
+  if (!Array.isArray(documents) || !documents.every(isSopCatalogEntry)) {
+    throw new Error('Invalid SOP catalog response shape.')
+  }
+  return documents
 }
 
 export function formatTimestamp(value: string): string {

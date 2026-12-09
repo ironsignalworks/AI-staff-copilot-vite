@@ -3,10 +3,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from graph import run_langgraph
+from graph import SopRetrievalUnavailable, run_langgraph
 from models import AnswerReceipt, AssistantQueryResponse, PipelineStep, RetrievedDocument
 from pii import mask_pii
 from tracing import emit_langsmith_run, tracing_mode
+
+
+class AssistantServiceUnavailable(RuntimeError):
+    def __init__(self, request_id: str) -> None:
+        super().__init__("SOP retrieval is temporarily unavailable.")
+        self.request_id = request_id
 
 
 def _utc_now() -> str:
@@ -28,7 +34,10 @@ def run_assistant_pipeline(query: str) -> AssistantQueryResponse:
         status="ok",
     )
 
-    state = run_langgraph(masked_query, [pii_step])
+    try:
+        state = run_langgraph(masked_query, [pii_step])
+    except SopRetrievalUnavailable as exc:
+        raise AssistantServiceUnavailable(request_id) from exc
     pipeline = [PipelineStep.model_validate(step) for step in state["pipeline"]]
     retrieved = [RetrievedDocument.model_validate(item) for item in state["retrieved_documents"]]
     finished_at = _utc_now()

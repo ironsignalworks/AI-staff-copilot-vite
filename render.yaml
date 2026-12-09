@@ -7,6 +7,8 @@ services:
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: CORS_ORIGINS
+        value: https://ai-staff-copilot.vercel.app
       - key: PYTHON_VERSION
         value: "3.12.8"
       - key: OPENAI_API_KEY

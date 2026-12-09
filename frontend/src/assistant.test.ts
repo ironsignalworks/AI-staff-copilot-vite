@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { getApiBaseUrl, normalizeQuery, parseAssistantResponse } from './assistant'
+import { describe, expect, it, vi } from 'vitest'
+import { callAssistantApi, getApiBaseUrl, normalizeQuery, parseAssistantResponse } from './assistant'
 
 describe('getApiBaseUrl', () => {
   it('keeps the Vite proxy in local development when VITE_API_URL is unset', () => {
@@ -44,6 +44,29 @@ describe('parseAssistantResponse', () => {
       label: 'MCP RETRIEVAL',
       detail: '1 document(s) found',
       status: 'ok',
+    })
+  })
+
+  describe('callAssistantApi', () => {
+    it('surfaces the backend retrieval outage message', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          new Response(
+            JSON.stringify({
+              detail: {
+                message: 'SOP retrieval is temporarily unavailable. Please retry.',
+                request_id: 'req-outage',
+              },
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      )
+
+      await expect(callAssistantApi('What is the checkout time?')).rejects.toThrow(
+        'SOP retrieval is temporarily unavailable. Please retry. (Request ID: req-outage)',
+      )
     })
   })
 

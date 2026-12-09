@@ -14,6 +14,7 @@ import {
 } from 'react-icons/hi2'
 import {
   callAssistantApi,
+  callSopCatalogApi,
   callSopDocumentApi,
   DEMO_QUESTIONS,
   formatTimestamp,
@@ -21,33 +22,11 @@ import {
   type AssistantResult,
   type HealthResponse,
   type PipelineStep,
+  type SopCatalogEntry,
 } from './assistant'
 import './App.css'
 
 type Screen = 'assistant' | 'sop' | 'monitor'
-
-const SOP_DOCUMENTS = [
-  {
-    name: 'late_checkout_policy.md',
-    summary:
-      'Checkout until 13:00 may be granted by front desk. 13:00 to 15:00 requires duty manager approval and may incur a half-day charge.',
-  },
-  {
-    name: 'vip_guest_protocols.md',
-    summary:
-      'VIP guests receive priority handling, personalized greeting, and escalation path for room or service recovery.',
-  },
-  {
-    name: 'lost_and_found.md',
-    summary:
-      'Items are tagged, logged, and secured at front desk. Government IDs and passports require immediate manager notification.',
-  },
-  {
-    name: 'room_upgrade_policy.md',
-    summary:
-      'Upgrades depend on occupancy, guest tier, and revenue controls. Complimentary upgrades require supervisor approval.',
-  },
-]
 
 function PipelineList({ steps }: { steps: PipelineStep[] }) {
   return (
@@ -106,7 +85,10 @@ function App() {
   const [selectedSopContent, setSelectedSopContent] = useState('')
   const [isSopLoading, setIsSopLoading] = useState(false)
   const [sopError, setSopError] = useState('')
+  const [sopDocuments, setSopDocuments] = useState<SopCatalogEntry[]>([])
+  const [sopCatalogError, setSopCatalogError] = useState('')
   const queryRef = useRef<HTMLTextAreaElement | null>(null)
+  const sopRequestId = useRef(0)
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -118,6 +100,22 @@ function App() {
 
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void callSopCatalogApi()
+      .then((documents) => {
+        if (!cancelled) setSopDocuments(documents)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setSopCatalogError(error instanceof Error ? error.message : 'Unable to load SOP catalog.')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -160,15 +158,17 @@ function App() {
 
     setIsLoading(true)
     setRequestError('')
+    setAssistantResult(null)
 
     try {
       const result = await callAssistantApi(trimmed)
       setAssistantResult(result)
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Backend request failed.'
       setRequestError(
-        error instanceof Error
-          ? `${error.message} Start backend with: uvicorn main:app --host 127.0.0.1 --port 8000`
-          : 'Backend request failed.',
+        message.startsWith('Unable to connect to the backend:')
+          ? `${message} Start backend with: uvicorn main:app --host 127.0.0.1 --port 8000`
+          : message,
       )
     } finally {
       setIsLoading(false)
@@ -187,24 +187,29 @@ function App() {
 
   const handleOpenSopDocument = async (documentName: string) => {
     if (selectedSopName === documentName && selectedSopContent && !isSopLoading) {
+      sopRequestId.current += 1
       setSelectedSopName('')
       setSelectedSopContent('')
       setSopError('')
       return
     }
 
+    const requestId = ++sopRequestId.current
     setSelectedSopName(documentName)
+    setSelectedSopContent('')
     setIsSopLoading(true)
     setSopError('')
 
     try {
       const result = await callSopDocumentApi(documentName)
-      setSelectedSopContent(result.content)
+      if (sopRequestId.current === requestId) setSelectedSopContent(result.content)
     } catch (error) {
-      setSelectedSopContent('')
-      setSopError(error instanceof Error ? error.message : 'SOP document request failed.')
+      if (sopRequestId.current === requestId) {
+        setSelectedSopContent('')
+        setSopError(error instanceof Error ? error.message : 'SOP document request failed.')
+      }
     } finally {
-      setIsSopLoading(false)
+      if (sopRequestId.current === requestId) setIsSopLoading(false)
     }
   }
 
@@ -223,7 +228,7 @@ function App() {
     )
   }
 
-  const isPolicyMissing = assistantResult?.title === 'POLICY NOT FOUND'
+  const isPolicyMissing = assistantResult?.receipt.policyFound === false
   const apiOnline = health?.services.api === 'ok'
   const mcpOnline = health?.services.mcp === 'ok'
   const sopReady = health?.services.sop_index === 'ready'
@@ -307,6 +312,7 @@ function App() {
                       ref={queryRef}
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
+                      maxLength={2000}
                       placeholder="Ask about a hotel operations policy..."
                       rows={4}
                     />
@@ -330,7 +336,7 @@ function App() {
                       {isLoading ? 'Asking...' : 'Ask Copilot'}
                     </button>
                   </form>
-                  {requestError ? <p className="error-text">{requestError}</p> : null}
+                  {requestError ? <p className="error-text" role="alert">{requestError}</p> : null}
                 </Panel>
 
                 <Panel title="COPILOT RESPONSE">
@@ -438,23 +444,24 @@ function App() {
             <>
               <h1>SOP MANUAL</h1>
               <Panel title="AVAILABLE POLICIES">
+                {sopCatalogError ? <p className="error-text" role="alert">{sopCatalogError}</p> : null}
                 <div className="policy-list">
-                  {SOP_DOCUMENTS.map((doc) => (
-                    <section className="policy-card" key={doc.name}>
+                  {sopDocuments.map((doc) => (
+                    <section className="policy-card" key={doc.document}>
                       <div className="policy-header">
                         <div>
-                          <strong>{doc.name}</strong>
+                          <strong>{doc.title}</strong>
                           <p>{doc.summary}</p>
                         </div>
-                        <button type="button" onClick={() => void handleOpenSopDocument(doc.name)}>
-                          {selectedSopName === doc.name && selectedSopContent && !isSopLoading
+                        <button type="button" onClick={() => void handleOpenSopDocument(doc.document)}>
+                          {selectedSopName === doc.document && selectedSopContent && !isSopLoading
                             ? 'Hide Full Policy'
                             : 'View Full Policy'}
                           <HiOutlineChevronDown />
                         </button>
                       </div>
-                      {selectedSopName === doc.name ? (
-                        <pre className="sop-content">
+                      {selectedSopName === doc.document ? (
+                        <pre className="sop-content" aria-live="polite" aria-busy={isSopLoading}>
                           {isSopLoading ? 'Loading full policy document...' : null}
                           {sopError || (!isSopLoading ? selectedSopContent : '')}
                         </pre>

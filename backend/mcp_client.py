@@ -111,6 +111,15 @@ class McpGateway:
         result = self._call(self._require_session().list_resources())
         return [str(resource.uri) for resource in result.resources]
 
+    def get_sop_catalog(self) -> list[dict[str, str]]:
+        result = self._call(self._require_session().read_resource("sop://catalog"))
+        chunks = [getattr(item, "text", "") for item in result.contents]
+        text = "\n".join(chunk for chunk in chunks if chunk).strip()
+        payload = json.loads(text)
+        if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
+            raise ValueError("MCP SOP catalog has an invalid shape.")
+        return payload
+
     def search_sop_manuals(self, query: str) -> list[dict[str, Any]]:
         result = self._call(
             self._require_session().call_tool("search_sop_manuals", {"query": query})
@@ -128,6 +137,9 @@ class McpGateway:
 
 
 def _parse_search_payload(result: Any) -> list[dict[str, Any]]:
+    if getattr(result, "isError", False):
+        raise RuntimeError("MCP search tool reported an error.")
+
     structured = getattr(result, "structuredContent", None)
     parsed = _coerce_match_list(structured)
     if parsed is not None:
@@ -144,7 +156,7 @@ def _parse_search_payload(result: Any) -> list[dict[str, Any]]:
         parsed = _coerce_match_list(payload)
         if parsed is not None:
             return parsed
-    return []
+    raise ValueError("MCP search returned an invalid response.")
 
 
 def _coerce_match_list(payload: Any) -> list[dict[str, Any]] | None:

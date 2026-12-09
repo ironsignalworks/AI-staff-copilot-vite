@@ -1,33 +1,32 @@
+import json
+
 from mcp.server.fastmcp import FastMCP
 
-from retrieval import SOP_DIR, read_sop, search_sop_manuals
+from retrieval import get_sop_catalog, get_sop_files, read_sop, search_sop_manuals
 
 
 mcp = FastMCP("hotel-sop-manuals")
 
 
-@mcp.resource("sop://late_checkout_policy")
-def late_checkout_policy() -> str:
-    """Hotel policy for late checkout requests."""
-    return read_sop(SOP_DIR / "late_checkout_policy.md")
+@mcp.resource("sop://catalog")
+def sop_catalog() -> str:
+    """List SOPs available for retrieval and viewing."""
+    return json.dumps(get_sop_catalog())
 
 
-@mcp.resource("sop://vip_guest_protocols")
-def vip_guest_protocols() -> str:
-    """Hotel procedures for VIP guests."""
-    return read_sop(SOP_DIR / "vip_guest_protocols.md")
+def _make_sop_reader(document_path):
+    def _read_document() -> str:
+        return read_sop(document_path)
+
+    return _read_document
 
 
-@mcp.resource("sop://lost_and_found")
-def lost_and_found() -> str:
-    """Hotel lost and found procedures."""
-    return read_sop(SOP_DIR / "lost_and_found.md")
+def _register_sop_resources() -> None:
+    for path in get_sop_files():
+        mcp.resource(f"sop://{path.stem}")(_make_sop_reader(path))
 
 
-@mcp.resource("sop://room_upgrade_policy")
-def room_upgrade_policy() -> str:
-    """Hotel room upgrade policy."""
-    return read_sop(SOP_DIR / "room_upgrade_policy.md")
+_register_sop_resources()
 
 
 mcp.tool()(search_sop_manuals)

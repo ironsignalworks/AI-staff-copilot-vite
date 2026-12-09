@@ -5,3 +5,4 @@ langgraph
 langchain-core
 langsmith
 pytest
+slowapi>=0.1.9,<1
