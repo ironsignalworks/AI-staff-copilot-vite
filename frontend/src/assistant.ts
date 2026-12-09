@@ -1,5 +1,15 @@
 export type PipelineStatus = 'ok' | 'warn' | 'skip'
 
+export class AssistantApiError extends Error {
+  readonly unavailable: boolean
+
+  constructor(message: string, unavailable: boolean, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'AssistantApiError'
+    this.unavailable = unavailable
+  }
+}
+
 export type PipelineStep = {
   label: string
   detail: string
@@ -242,7 +252,7 @@ export async function callAssistantApi(query: string): Promise<AssistantResult> 
     })
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Network request failed.'
-    throw new Error(`Unable to connect to the backend: ${reason}`, { cause: error })
+    throw new AssistantApiError(`Unable to connect to the backend: ${reason}`, true, { cause: error })
   }
 
   if (!response.ok) {
@@ -251,11 +261,11 @@ export async function callAssistantApi(query: string): Promise<AssistantResult> 
       const payload = (await response.json()) as { detail?: unknown }
       detail = payload.detail
     } catch {
-      throw new Error(`Backend error: ${response.status}`)
+      throw new AssistantApiError(`Backend error: ${response.status}`, response.status === 503)
     }
 
     if (typeof detail === 'string') {
-      throw new Error(detail)
+      throw new AssistantApiError(detail, response.status === 503)
     }
     if (detail && typeof detail === 'object' && 'message' in detail) {
       const message = (detail as { message?: unknown }).message
@@ -264,10 +274,13 @@ export async function callAssistantApi(query: string): Promise<AssistantResult> 
           ? detail.request_id
           : undefined
       if (typeof message === 'string') {
-        throw new Error(requestId ? `${message} (Request ID: ${requestId})` : message)
+        throw new AssistantApiError(
+          requestId ? `${message} (Request ID: ${requestId})` : message,
+          response.status === 503,
+        )
       }
     }
-    throw new Error(`Backend error: ${response.status}`)
+    throw new AssistantApiError(`Backend error: ${response.status}`, response.status === 503)
   }
 
   return parseAssistantResponse(await response.json())

@@ -135,6 +135,57 @@ describe('App', () => {
 
     expect(await screen.findByText('ESCALATION REQUIRED')).toHaveClass('warn-label')
     expect(screen.getByText(/consult the duty manager/i)).toBeInTheDocument()
+    expect(screen.queryByText(/source: none/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /view full policy:/i })).not.toBeInTheDocument()
+  })
+
+  it('opens the cited policy and renders its Markdown safely', async () => {
+    window.history.pushState({}, '', '/')
+    const user = userEvent.setup()
+    const originalFetch = vi.mocked(fetch)
+    const originalImplementation = originalFetch.getMockImplementation()!
+    originalFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/sop/late_checkout_policy.md')) {
+        return new Response(JSON.stringify({
+          document: 'late_checkout_policy.md',
+          content: '# Late Checkout\n\n## Conditions\n\n- Check availability\n- Notify housekeeping\n\n<script>alert("unsafe")</script>',
+        }), { headers: { 'Content-Type': 'application/json' } })
+      }
+      return originalImplementation(input, init)
+    })
+
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'What is the latest checkout time?' }))
+    await user.click(await screen.findByRole('button', { name: /view full policy: late_checkout_policy.md/i }))
+
+    expect(await screen.findByRole('heading', { name: 'Conditions' })).toBeInTheDocument()
+    expect(screen.getByText('Check availability').tagName).toBe('LI')
+    expect(screen.getByText('Notify housekeeping').tagName).toBe('LI')
+    expect(document.querySelector('.sop-content script')).not.toBeInTheDocument()
+  })
+
+  it('shows a loading state instead of the empty response while searching', async () => {
+    window.history.pushState({}, '', '/')
+    const user = userEvent.setup()
+    const originalFetch = vi.mocked(fetch)
+    const originalImplementation = originalFetch.getMockImplementation()!
+    let resolveQuery!: (response: Response) => void
+    originalFetch.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/assistant/query')) {
+        return new Promise<Response>((resolve) => { resolveQuery = resolve })
+      }
+      return originalImplementation(input, init)
+    })
+
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'What is the latest checkout time?' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Searching hotel policies')
+    expect(screen.queryByText('Ask your first question to retrieve a grounded answer.')).not.toBeInTheDocument()
+
+    resolveQuery(new Response(JSON.stringify(checkoutPayload), {
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    expect(await screen.findByText('Standard checkout is 11:00.')).toBeInTheDocument()
   })
 
   it('announces retrieval outages as actionable errors', async () => {
@@ -180,6 +231,41 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'SOP retrieval is temporarily unavailable. Please retry. (Request ID: req-outage)',
     )
+    expect(screen.getByText('Service unavailable')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('retries the failed question even if the draft has changed', async () => {
+    window.history.pushState({}, '', '/')
+    const user = userEvent.setup()
+    const originalFetch = vi.mocked(fetch)
+    const originalImplementation = originalFetch.getMockImplementation()!
+    const questions: string[] = []
+    originalFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/assistant/query')) {
+        questions.push(JSON.parse(String(init?.body)).query as string)
+        if (questions.length === 1) {
+          return new Response(JSON.stringify({ detail: 'Please retry.' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify(checkoutPayload), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return originalImplementation(input, init)
+    })
+
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'What is the latest checkout time?' }))
+    await screen.findByRole('alert')
+    await user.clear(screen.getByLabelText(/front desk query/i))
+    await user.type(screen.getByLabelText(/front desk query/i), 'A different question')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('Standard checkout is 11:00.')).toBeInTheDocument()
+    expect(questions).toEqual(['What is the latest checkout time?', 'What is the latest checkout time?'])
   })
 
   it('does not display an older SOP response after switching documents', async () => {

@@ -171,8 +171,8 @@ Vite + React operations console (`frontend/src/App.tsx`):
 
 | Screen | Purpose |
 | --- | --- |
-| Assistant | Query form, grounded answer, SOP context, answer receipt, architecture execution drawer |
-| SOP Manual | Loads the catalog from `GET /sop` and full text from `GET /sop/{name}` |
+| Assistant | Query form, distinct loading/error/escalation states, grounded answer with a link to its SOP, formatted context, answer receipt, and architecture execution drawer |
+| SOP Manual | Loads the catalog from `GET /sop` and displays formatted Markdown from `GET /sop/{name}` |
 | System Monitor | Latest pipeline run, request ID, tracing label |
 
 Health is polled about every four seconds. Sidebar and footer show MCP, LangGraph, guardrails, API, SOP index, and tracing. Unknown paths render a custom 404.

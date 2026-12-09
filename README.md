@@ -25,13 +25,13 @@ Front-desk copilot that answers hotel policy questions from approved SOP manuals
 
 ![Policy answer with SOP context and request receipt](./docs/screenshots/copilot-answer.png)
 
-### Policy not found
+### Escalation required
 
-![Grounded refusal when no SOP covers llamas in the presidential suite](./docs/screenshots/policy-not-found.png)
+![Escalation guidance when no SOP covers llamas in the presidential suite](./docs/screenshots/policy-not-found.png)
 
 ### SOP Manual
 
-![SOP browser with late checkout policy open](./docs/screenshots/sop-manual.png)
+![SOP browser with lost and found policy open](./docs/screenshots/sop-manual.png)
 
 ### System Monitor
 
