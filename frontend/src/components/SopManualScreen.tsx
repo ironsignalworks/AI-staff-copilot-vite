@@ -27,7 +27,10 @@ export function SopManualScreen({
 }: SopManualScreenProps) {
   return (
     <>
-      <h1 ref={headingRef} tabIndex={-1}>SOP MANUAL</h1>
+      <header className="page-heading">
+        <h1 ref={headingRef} tabIndex={-1}>SOP Manual</h1>
+        <p>Browse the approved procedures available to the front desk team.</p>
+      </header>
       <Panel title="AVAILABLE POLICIES">
         {catalogError ? <p className="error-text" role="alert">{catalogError}</p> : null}
         <div className="policy-list">

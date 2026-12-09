@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import packageMetadata from '../package.json'
 
 const checkoutPayload = {
   title: 'POLICY FOUND',
@@ -81,6 +82,27 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /ask copilot/i })).toHaveAttribute('type', 'submit')
     expect(screen.getByRole('heading', { level: 1, name: /ai staff copilot/i })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: /front desk query/i })).toBeInTheDocument()
+  })
+
+  it('updates the visible query character count as the draft changes', async () => {
+    window.history.pushState({}, '', '/')
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText(/front desk query/i), 'checkout')
+
+    expect(screen.getByText('8 / 2000')).toHaveAttribute('aria-label', '8 of 2000 characters')
+  })
+
+  it('links to the provider and displays the package version in the footer', () => {
+    window.history.pushState({}, '', '/')
+    render(<App />)
+
+    const providerLink = screen.getByRole('link', { name: 'Iron Signal Works' })
+    expect(providerLink).toHaveAttribute('href', 'https://ironsignalworks.com')
+    expect(providerLink).toHaveAttribute('target', '_blank')
+    expect(providerLink).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText(`v${packageMetadata.version}`)).toBeInTheDocument()
   })
 
   it('renders a custom 404 for unknown routes', () => {

@@ -1,0 +1,103 @@
+.policy-list {
+  padding-top: 14px;
+  display: grid;
+}
+
+.policy-card {
+  border: 1px solid #dbe6ee;
+  border-radius: 7px;
+  margin-top: 9px;
+  overflow: hidden;
+}
+
+.policy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+}
+
+.policy-header strong {
+  color: #2c4c64;
+  font: 700 12px var(--font-mono);
+}
+
+.policy-header p {
+  margin: 6px 0 0;
+  color: #526d82;
+  font-size: 12px;
+}
+
+.policy-header button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--steel);
+  font-size: 11px;
+  font-weight: 700;
+  min-height: 44px;
+  border-radius: 5px;
+  padding: 0 8px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.policy-header button:hover {
+  background: #edf4f8;
+  color: var(--navy);
+}
+
+.policy-header button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.sop-content {
+  margin: 0;
+  padding: 16px;
+  border-top: 1px solid #dbe6ee;
+  background: #f5f8fa;
+  color: #536d80;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content {
+  color: #35546b;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4,
+.markdown-content h5,
+.markdown-content h6 {
+  margin: 20px 0 8px;
+  color: var(--navy);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+
+.markdown-content p {
+  margin: 8px 0;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+  padding-left: 24px;
+}
+
+.markdown-content a {
+  color: #24577f;
+}
+

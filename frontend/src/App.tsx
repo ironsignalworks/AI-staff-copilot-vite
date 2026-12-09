@@ -14,12 +14,14 @@ import {
   type HealthResponse,
   type SopCatalogEntry,
 } from './assistant'
+import packageMetadata from '../package.json'
 import { AssistantScreen } from './components/AssistantScreen'
 import { SopManualScreen } from './components/SopManualScreen'
 import { SystemMonitorScreen } from './components/SystemMonitorScreen'
 import './App.css'
 
 type Screen = 'assistant' | 'sop' | 'monitor'
+type HealthStatus = 'ok' | 'warn' | 'checking' | 'unavailable'
 
 function App() {
   const routePath = window.location.pathname
@@ -31,6 +33,7 @@ function App() {
   const [lastQuestion, setLastQuestion] = useState('')
   const [assistantResult, setAssistantResult] = useState<AssistantResult | null>(null)
   const [health, setHealth] = useState<HealthResponse | null>(null)
+  const [healthUnavailable, setHealthUnavailable] = useState(false)
   const [selectedSopName, setSelectedSopName] = useState('')
   const [selectedSopContent, setSelectedSopContent] = useState('')
   const [isSopLoading, setIsSopLoading] = useState(false)
@@ -85,12 +88,19 @@ function App() {
         if (cancelled) return
         if (!response.ok) {
           setHealth(null)
+          setHealthUnavailable(true)
           return
         }
         const data = (await response.json()) as HealthResponse
-        if (!cancelled) setHealth(data)
+        if (!cancelled) {
+          setHealth(data)
+          setHealthUnavailable(false)
+        }
       } catch {
-        if (!cancelled) setHealth(null)
+        if (!cancelled) {
+          setHealth(null)
+          setHealthUnavailable(true)
+        }
       } finally {
         window.clearTimeout(timeoutId)
       }
@@ -196,15 +206,37 @@ function App() {
   const mcpOnline = health?.services.mcp === 'ok'
   const sopReady = health?.services.sop_index === 'ready'
   const tracingOnline = health?.services.tracing === 'ready' || health?.services.tracing === 'local'
-  const tracingLabel = health?.tracing === 'langsmith' || health?.services.tracing === 'ready' ? 'LangSmith' : 'Local'
-  const healthRows: [string, string][] = [
-    ['MCP', mcpOnline ? 'ok' : 'warn'],
-    ['LangGraph', apiOnline ? 'ok' : 'warn'],
-    ['Guardrails', apiOnline ? 'ok' : 'warn'],
-    ['API', apiOnline ? 'ok' : 'warn'],
-    ['SOP Index', sopReady ? 'ok' : 'warn'],
-    ['Tracing', tracingOnline ? 'ok' : 'warn'],
+  const tracingLabel = health
+    ? health.tracing === 'langsmith' || health.services.tracing === 'ready'
+      ? 'LangSmith'
+      : 'Local'
+    : 'Unknown'
+  const serviceStatus = (isOnline: boolean): HealthStatus =>
+    health ? (isOnline ? 'ok' : 'warn') : healthUnavailable ? 'unavailable' : 'checking'
+  const healthRows: [string, HealthStatus][] = [
+    ['MCP', serviceStatus(mcpOnline)],
+    ['LangGraph', serviceStatus(apiOnline)],
+    ['Guardrails', serviceStatus(apiOnline)],
+    ['API', serviceStatus(apiOnline)],
+    ['SOP Index', serviceStatus(sopReady)],
+    ['Tracing', serviceStatus(tracingOnline)],
   ]
+  const healthStatusLabel = (status: HealthStatus) =>
+    status === 'ok' ? 'online' : status === 'warn' ? 'degraded' : status
+  const systemStatus = health
+    ? health.status === 'ok'
+      ? { label: 'Online', description: 'All systems operational' }
+      : { label: 'Degraded', description: 'Service degraded' }
+    : healthUnavailable
+      ? { label: 'Offline', description: 'Connection unavailable' }
+      : { label: 'Checking', description: 'Checking services' }
+  const systemStatusClass = health
+    ? health.status === 'ok'
+      ? 'is-online'
+      : 'is-degraded'
+    : healthUnavailable
+      ? 'is-unavailable'
+      : 'is-checking'
   const screens = [
     ['assistant', HiOutlineSparkles, 'Copilot'],
     ['sop', HiOutlineBookOpen, 'SOP Manual'],
@@ -215,40 +247,50 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-brand">
-          <span className="brand-mark">MH</span>
-          <span>
-            MY HOTEL <i>//</i> OPERATIONS
+          <span className="brand-mark" aria-hidden="true">
+            <HiOutlineSparkles />
+          </span>
+          <span className="brand-copy">
+            <strong>AI Staff Copilot</strong>
+            <span>Hotel operations workspace</span>
           </span>
         </div>
-        <div className="system-status">
-          <span className={`dot ${health?.status === 'ok' ? '' : 'amber'}`} />
-          SYSTEM {health?.status === 'ok' ? 'ONLINE' : 'DEGRADED'}
+        <div
+          className={`system-status ${systemStatusClass}`}
+          aria-label={systemStatus.description}
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <span className="dot" aria-hidden="true" />
+          {systemStatus.label}
         </div>
       </header>
 
       <div className="workspace">
         <aside className="sidebar">
           <div className="nav-heading">OPERATIONS</div>
-          {screens.map(([id, Icon, label]) => (
-            <button
-              className={screen === id ? 'nav-button active' : 'nav-button'}
-              key={id}
-              onClick={() => setScreen(id)}
-              aria-current={screen === id ? 'page' : undefined}
-              type="button"
-            >
-              <Icon />
-              {label}
-            </button>
-          ))}
+          <nav aria-label="Primary navigation">
+            {screens.map(([id, Icon, label]) => (
+              <button
+                className={screen === id ? 'nav-button active' : 'nav-button'}
+                key={id}
+                onClick={() => setScreen(id)}
+                aria-current={screen === id ? 'page' : undefined}
+                type="button"
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </nav>
           <div className="health">
             <div className="nav-heading">SYSTEM HEALTH</div>
             {healthRows.map(([label, status]) => (
               <div className="health-row" key={label}>
                 <span>{label}</span>
                 <span>
-                  <b className={`dot ${status === 'warn' ? 'amber' : ''}`} />
-                  {status}
+                  <b className={`dot ${status}`} aria-hidden="true" />
+                  {healthStatusLabel(status)}
                 </span>
               </div>
             ))}
@@ -288,13 +330,27 @@ function App() {
         </main>
       </div>
 
-      <footer className="health-bar">
+      <div className="health-bar" role="group" aria-label="Service health">
         {healthRows.map(([label, status]) => (
           <span key={label}>
-            <b className={`dot ${status === 'warn' ? 'amber' : ''}`} />
-            {label} {status}
+            <b className={`dot ${status}`} aria-hidden="true" />
+            {label} {healthStatusLabel(status)}
           </span>
         ))}
+      </div>
+      <footer className="app-footer">
+        <p>
+          Developed by{' '}
+          <a
+            href="https://ironsignalworks.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Iron Signal Works"
+          >
+            ISW
+          </a>
+        </p>
+        <p className="footer-version">Version <code>v{packageMetadata.version}</code></p>
       </footer>
     </div>
   )

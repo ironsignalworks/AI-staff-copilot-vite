@@ -1,0 +1,32 @@
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 5px 15px #2d4b640d;
+  overflow: hidden;
+}
+
+.panel-title {
+  margin: 0;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e4edf4;
+  color: #557086;
+  font: 700 11px var(--font-mono);
+  letter-spacing: 0.12em;
+}
+
+.panel-body {
+  padding: 0 18px 18px;
+}
+
+.full-panel {
+  margin-top: 18px;
+}
+

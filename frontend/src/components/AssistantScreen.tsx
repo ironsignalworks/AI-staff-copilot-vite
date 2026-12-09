@@ -5,6 +5,7 @@ import {
   HiOutlineChevronRight,
   HiOutlineDocumentText,
   HiOutlineExclamationTriangle,
+  HiOutlineArrowPath,
   HiOutlinePaperAirplane,
   HiOutlineSparkles,
   HiOutlineXMark,
@@ -48,12 +49,14 @@ export function AssistantScreen({
 
   return (
     <>
-      <h1>AI STAFF COPILOT</h1>
+      <header className="page-heading">
+        <h1>AI Staff Copilot</h1>
+        <p>Get clear answers grounded in approved hotel policies.</p>
+      </header>
       <div className="two-col">
         <Panel title="FRONT DESK QUERY">
           <p className="philosophy">
-            Ground every answer in the approved hotel SOPs. If a policy is missing, escalate rather than
-            improvise.
+            If the answer is not supported by an approved policy, the copilot will recommend escalation.
           </p>
           <form onSubmit={onSubmit}>
             <label className="field-label" htmlFor="front-desk-query">
@@ -70,6 +73,12 @@ export function AssistantScreen({
               placeholder="Ask about a hotel operations policy..."
               rows={4}
             />
+            <div className="query-meta">
+              <span>Be specific for the most relevant policy.</span>
+              <span className="character-count" aria-label={`${query.length} of 2000 characters`}>
+                {query.length} / 2000
+              </span>
+            </div>
             <div className="try-asking">
               <span>TRY ASKING</span>
               <div>
@@ -86,7 +95,11 @@ export function AssistantScreen({
               </div>
             </div>
             <button className="primary-button" type="submit" disabled={!query.trim() || isLoading}>
-              <HiOutlinePaperAirplane />
+              {isLoading ? (
+                <HiOutlineArrowPath className="loading-spinner" aria-hidden="true" />
+              ) : (
+                <HiOutlinePaperAirplane aria-hidden="true" />
+              )}
               {isLoading ? 'Asking...' : 'Ask Copilot'}
             </button>
           </form>
@@ -95,7 +108,7 @@ export function AssistantScreen({
         <Panel title="COPILOT RESPONSE">
           {isLoading ? (
             <div className="response-state" role="status">
-              <HiOutlineSparkles aria-hidden="true" />
+              <HiOutlineArrowPath className="loading-spinner" aria-hidden="true" />
               <strong>Searching hotel policies</strong>
               <p>Checking the SOPs for an answer...</p>
             </div>

@@ -12,7 +12,10 @@ export function SystemMonitorScreen({
 }) {
   return (
     <>
-      <h1>SYSTEM MONITOR</h1>
+      <header className="page-heading">
+        <h1>System Monitor</h1>
+        <p>Review service health and the execution behind the latest answer.</p>
+      </header>
       <Panel title="PIPELINE EXECUTION">
         {assistantResult ? (
           <>
